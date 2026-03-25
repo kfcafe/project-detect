@@ -353,7 +353,9 @@ fn detect_in(dir: &Path) -> Option<ProjectKind> {
     // -- Build systems (lower confidence) ------------------------------------
 
     // Bazel (MODULE.bazel = Bzlmod, WORKSPACE = legacy)
-    if dir.join("MODULE.bazel").exists() || dir.join("WORKSPACE").exists() {
+    // Use is_file() for WORKSPACE — a directory named WORKSPACE is common
+    // (e.g. ~/WORKSPACE) and should not trigger detection.
+    if dir.join("MODULE.bazel").is_file() || dir.join("WORKSPACE").is_file() {
         return Some(ProjectKind::Bazel);
     }
 
@@ -994,6 +996,13 @@ mod tests {
         let dir = tempdir().unwrap();
         fs::write(dir.path().join("WORKSPACE"), "").unwrap();
         assert_eq!(detect(dir.path()), Some(ProjectKind::Bazel));
+    }
+
+    #[test]
+    fn workspace_directory_does_not_trigger_bazel() {
+        let dir = tempdir().unwrap();
+        fs::create_dir(dir.path().join("WORKSPACE")).unwrap();
+        assert_eq!(detect(dir.path()), None);
     }
 
     #[test]
