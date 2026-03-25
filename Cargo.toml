@@ -1,6 +1,6 @@
 [package]
 name = "project-detect"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "Zero-config project type detection — identify any project's language, build system, and toolchain from directory contents"
 license = "MIT"
