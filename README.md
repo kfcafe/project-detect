@@ -1,6 +1,6 @@
 <div align="center">
   <h1>project-detect</h1>
-  <p><strong>Zero-config project type detection for 29 ecosystems.</strong></p>
+  <p><strong>Zero-config project type detection for 32 ecosystems.</strong></p>
 
   <p>
     <a href="https://crates.io/crates/project-detect"><img alt="crates.io" src="https://img.shields.io/crates/v/project-detect?logo=rust&logoColor=white&color=orange"></a>
@@ -24,7 +24,7 @@ if let Some(kind) = detect(".") {
 
 ## Features
 
-- **29 ecosystems** detected out of the box
+- **32 ecosystems** detected out of the box
 - **Priority-ordered** — language-specific files win over generic build systems
 - **Ecosystem metadata** — Node.js package manager, Flutter vs Dart, Stack vs Cabal, etc.
 - **Directory walking** — `detect_walk` searches up the directory tree for monorepo support
@@ -38,32 +38,35 @@ if let Some(kind) = detect(".") {
 | 1 | `Cargo.toml` | Rust | `"Rust"` |
 | 2 | `go.mod` | Go | `"Go"` |
 | 3 | `mix.exs` | Elixir | `"Elixir"` |
-| 4 | `pyproject.toml` / `setup.py` | Python | `"Python"` |
+| 4 | `pyproject.toml` / `setup.py` / `setup.cfg` | Python | `"Python"` |
 | 5 | `package.json` | Node.js | `"Node.js"` |
-| 6 | `build.gradle` | Gradle (Java/Kotlin) | `"Gradle"` |
-| 7 | `pom.xml` | Maven (Java) | `"Maven"` |
-| 8 | `build.sbt` | Scala | `"Scala"` |
-| 9 | `Gemfile` | Ruby | `"Ruby"` |
-| 10 | `Package.swift` | Swift | `"Swift"` |
-| 11 | `build.zig` | Zig | `"Zig"` |
-| 12 | `*.csproj` / `*.sln` | .NET | `".NET"` |
-| 13 | `composer.json` | PHP | `"PHP"` |
-| 14 | `pubspec.yaml` | Dart / Flutter | `"Dart"` / `"Flutter"` |
-| 15 | `stack.yaml` / `*.cabal` | Haskell | `"Haskell"` |
-| 16 | `project.clj` / `deps.edn` | Clojure | `"Clojure"` |
-| 17 | `rebar.config` | Erlang | `"Erlang"` |
-| 18 | `dune-project` | OCaml | `"OCaml"` |
-| 19 | `cpanfile` / `Makefile.PL` | Perl | `"Perl"` |
-| 20 | `Project.toml` | Julia | `"Julia"` |
-| 21 | `*.nimble` | Nim | `"Nim"` |
-| 22 | `shard.yml` | Crystal | `"Crystal"` |
-| 23 | `v.mod` | V | `"V"` |
-| 24 | `gleam.toml` | Gleam | `"Gleam"` |
-| 25 | `*.rockspec` | Lua | `"Lua"` |
-| 26 | `MODULE.bazel` / `WORKSPACE` | Bazel | `"Bazel"` |
-| 27 | `meson.build` | Meson | `"Meson"` |
-| 28 | `CMakeLists.txt` | CMake | `"CMake"` |
-| 29 | `Makefile` | Make | `"Make"` |
+| 6 | `build.gradle(.kts)` or `pom.xml` + Kotlin sources | Kotlin | `"Kotlin"` |
+| 7 | `build.gradle` / `build.gradle.kts` | Gradle | `"Gradle"` |
+| 8 | `pom.xml` | Maven | `"Maven"` |
+| 9 | `build.sbt` | Scala | `"Scala"` |
+| 10 | `Gemfile` | Ruby | `"Ruby"` |
+| 11 | `Package.swift` | Swift | `"Swift"` |
+| 12 | `*.xcworkspace` / `*.xcodeproj` | Xcode (Objective-C / Objective-C++) | `"Xcode"` |
+| 13 | `build.zig` | Zig | `"Zig"` |
+| 14 | `*.csproj` / `*.sln` | .NET | `".NET"` |
+| 15 | `composer.json` | PHP | `"PHP"` |
+| 16 | `pubspec.yaml` | Dart / Flutter | `"Dart"` / `"Flutter"` |
+| 17 | `stack.yaml` / `*.cabal` | Haskell | `"Haskell"` |
+| 18 | `project.clj` / `deps.edn` | Clojure | `"Clojure"` |
+| 19 | `rebar.config` | Erlang | `"Erlang"` |
+| 20 | `dune-project` | OCaml | `"OCaml"` |
+| 21 | `cpanfile` / `Makefile.PL` | Perl | `"Perl"` |
+| 22 | `Project.toml` | Julia | `"Julia"` |
+| 23 | `DESCRIPTION` / `renv.lock` | R | `"R"` |
+| 24 | `*.nimble` | Nim | `"Nim"` |
+| 25 | `shard.yml` | Crystal | `"Crystal"` |
+| 26 | `v.mod` | V | `"V"` |
+| 27 | `gleam.toml` | Gleam | `"Gleam"` |
+| 28 | `*.rockspec` | Lua | `"Lua"` |
+| 29 | `MODULE.bazel` / `WORKSPACE` | Bazel | `"Bazel"` |
+| 30 | `meson.build` | Meson | `"Meson"` |
+| 31 | `CMakeLists.txt` | CMake | `"CMake"` |
+| 32 | `Makefile` | Make | `"Make"` |
 
 ## Usage
 

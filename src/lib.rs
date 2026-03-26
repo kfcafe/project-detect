@@ -2,7 +2,7 @@
 //!
 //! Scans a directory for build system files (Cargo.toml, package.json, go.mod,
 //! etc.) and returns the detected [`ProjectKind`] with ecosystem-specific
-//! metadata. Supports 29 ecosystems out of the box.
+//! metadata. Supports 32 ecosystems out of the box.
 //!
 //! ```
 //! use project_detect::{detect, ProjectKind};
@@ -26,6 +26,13 @@ pub enum NodePM {
     Npm,
 }
 
+/// Kotlin build tool metadata.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum KotlinBuild {
+    Gradle { wrapper: bool },
+    Maven,
+}
+
 /// A detected project type with ecosystem-specific metadata.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProjectKind {
@@ -35,10 +42,12 @@ pub enum ProjectKind {
     Elixir { escript: bool },
     Python { uv: bool },
     Node { manager: NodePM },
+    Kotlin { build: KotlinBuild },
     Gradle { wrapper: bool },
     Maven,
     Ruby,
     Swift,
+    Xcode { workspace: bool },
     Zig,
     DotNet { sln: bool },
     Php,
@@ -50,6 +59,7 @@ pub enum ProjectKind {
     Dune,
     Perl,
     Julia,
+    R { renv: bool },
     Nim,
     Crystal,
     Vlang,
@@ -72,10 +82,12 @@ impl ProjectKind {
             Self::Elixir { .. } => "Elixir",
             Self::Python { .. } => "Python",
             Self::Node { .. } => "Node.js",
+            Self::Kotlin { .. } => "Kotlin",
             Self::Gradle { .. } => "Gradle",
             Self::Maven => "Maven",
             Self::Ruby => "Ruby",
             Self::Swift => "Swift",
+            Self::Xcode { .. } => "Xcode",
             Self::Zig => "Zig",
             Self::DotNet { .. } => ".NET",
             Self::Php => "PHP",
@@ -88,6 +100,7 @@ impl ProjectKind {
             Self::Dune => "OCaml",
             Self::Perl => "Perl",
             Self::Julia => "Julia",
+            Self::R { .. } => "R",
             Self::Nim => "Nim",
             Self::Crystal => "Crystal",
             Self::Vlang => "V",
@@ -108,10 +121,18 @@ impl ProjectKind {
             Self::Elixir { .. } => "mix.exs",
             Self::Python { .. } => "pyproject.toml",
             Self::Node { .. } => "package.json",
+            Self::Kotlin {
+                build: KotlinBuild::Gradle { .. },
+            } => "build.gradle(.kts) + *.kt",
+            Self::Kotlin {
+                build: KotlinBuild::Maven,
+            } => "pom.xml + *.kt",
             Self::Gradle { .. } => "build.gradle",
             Self::Maven => "pom.xml",
             Self::Ruby => "Gemfile",
             Self::Swift => "Package.swift",
+            Self::Xcode { workspace: true } => "*.xcworkspace",
+            Self::Xcode { workspace: false } => "*.xcodeproj",
             Self::Zig => "build.zig",
             Self::DotNet { sln: true } => "*.sln",
             Self::DotNet { sln: false } => "*.csproj",
@@ -126,6 +147,8 @@ impl ProjectKind {
             Self::Dune => "dune-project",
             Self::Perl => "cpanfile",
             Self::Julia => "Project.toml",
+            Self::R { renv: true } => "renv.lock",
+            Self::R { renv: false } => "DESCRIPTION",
             Self::Nim => "*.nimble",
             Self::Crystal => "shard.yml",
             Self::Vlang => "v.mod",
@@ -146,10 +169,17 @@ impl ProjectKind {
             Self::Elixir { .. } => &["_build", "deps"],
             Self::Python { .. } => &["__pycache__", ".pytest_cache", "build", "dist", ".venv"],
             Self::Node { .. } => &["node_modules", ".next", ".nuxt", ".turbo"],
+            Self::Kotlin {
+                build: KotlinBuild::Gradle { .. },
+            } => &["build", ".gradle"],
+            Self::Kotlin {
+                build: KotlinBuild::Maven,
+            } => &["target"],
             Self::Gradle { .. } => &["build", ".gradle"],
             Self::Maven => &["target"],
             Self::Ruby => &[".bundle"],
             Self::Swift => &[".build"],
+            Self::Xcode { .. } => &["build", "DerivedData"],
             Self::Zig => &["zig-out", ".zig-cache"],
             Self::DotNet { .. } => &["bin", "obj"],
             Self::Php => &["vendor"],
@@ -163,6 +193,7 @@ impl ProjectKind {
             Self::Dune => &["_build"],
             Self::Perl => &["blib", "_build"],
             Self::Julia => &[],
+            Self::R { .. } => &["renv/library", ".Rproj.user"],
             Self::Nim => &["nimcache"],
             Self::Crystal => &["lib", ".shards"],
             Self::Vlang => &[],
@@ -238,12 +269,27 @@ fn detect_in(dir: &Path) -> Option<ProjectKind> {
     }
 
     // JVM
-    if dir.join("build.gradle").exists() || dir.join("build.gradle.kts").exists() {
+    let has_gradle = dir.join("build.gradle").exists() || dir.join("build.gradle.kts").exists();
+    let has_maven = dir.join("pom.xml").exists();
+    let has_kotlin = has_kotlin_sources(dir);
+    if has_gradle && has_kotlin {
+        return Some(ProjectKind::Kotlin {
+            build: KotlinBuild::Gradle {
+                wrapper: dir.join("gradlew").exists(),
+            },
+        });
+    }
+    if has_maven && has_kotlin {
+        return Some(ProjectKind::Kotlin {
+            build: KotlinBuild::Maven,
+        });
+    }
+    if has_gradle {
         return Some(ProjectKind::Gradle {
             wrapper: dir.join("gradlew").exists(),
         });
     }
-    if dir.join("pom.xml").exists() {
+    if has_maven {
         return Some(ProjectKind::Maven);
     }
     if dir.join("build.sbt").exists() {
@@ -258,6 +304,17 @@ fn detect_in(dir: &Path) -> Option<ProjectKind> {
     // Swift
     if dir.join("Package.swift").exists() {
         return Some(ProjectKind::Swift);
+    }
+
+    // Xcode (Objective-C / Objective-C++ / Apple platform projects)
+    {
+        let has_workspace = has_extension_in_dir(dir, "xcworkspace");
+        let has_project = !has_workspace && has_extension_in_dir(dir, "xcodeproj");
+        if has_workspace || has_project {
+            return Some(ProjectKind::Xcode {
+                workspace: has_workspace,
+            });
+        }
     }
 
     // Zig
@@ -323,6 +380,13 @@ fn detect_in(dir: &Path) -> Option<ProjectKind> {
     // Julia
     if dir.join("Project.toml").exists() {
         return Some(ProjectKind::Julia);
+    }
+
+    // R
+    if dir.join("DESCRIPTION").exists() || dir.join("renv.lock").exists() {
+        return Some(ProjectKind::R {
+            renv: dir.join("renv.lock").exists(),
+        });
     }
 
     // Nim
@@ -404,12 +468,15 @@ pub fn supported_table() -> String {
         ("mix.exs", "mix compile"),
         ("pyproject.toml", "pip install . (or uv)"),
         ("setup.py", "pip install ."),
+        ("setup.cfg", "pip install ."),
         ("package.json", "npm/yarn/pnpm/bun install"),
+        ("build.gradle(.kts) + *.kt", "./gradlew build / mvn package"),
         ("build.gradle", "./gradlew build"),
         ("pom.xml", "mvn package"),
         ("build.sbt", "sbt compile"),
         ("Gemfile", "bundle install"),
         ("Package.swift", "swift build"),
+        ("*.xcworkspace / *.xcodeproj", "xcodebuild build"),
         ("build.zig", "zig build"),
         ("*.csproj", "dotnet build"),
         ("composer.json", "composer install"),
@@ -422,6 +489,7 @@ pub fn supported_table() -> String {
         ("dune-project", "dune build"),
         ("cpanfile", "cpanm --installdeps ."),
         ("Project.toml", "julia -e 'using Pkg; Pkg.instantiate()'"),
+        ("DESCRIPTION / renv.lock", "R CMD build . / renv::restore()"),
         ("*.nimble", "nimble build"),
         ("shard.yml", "shards build"),
         ("v.mod", "v ."),
@@ -506,6 +574,67 @@ fn has_extension_in_dir(dir: &Path, ext: &str) -> bool {
                 .any(|e| e.path().extension().is_some_and(|x| x == ext))
         })
         .unwrap_or(false)
+}
+
+fn has_extension_in_tree(dir: &Path, exts: &[&str]) -> bool {
+    if !dir.is_dir() {
+        return false;
+    }
+
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(current) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&current) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                let skip = path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| {
+                        matches!(
+                            name,
+                            ".git" | ".gradle" | "build" | "target" | "node_modules"
+                        )
+                    });
+                if !skip {
+                    stack.push(path);
+                }
+                continue;
+            }
+
+            let Some(ext) = path.extension().and_then(|ext| ext.to_str()) else {
+                continue;
+            };
+            if exts.contains(&ext) {
+                return true;
+            }
+        }
+    }
+
+    false
+}
+
+fn has_file_suffix_in_dir(dir: &Path, suffix: &str) -> bool {
+    std::fs::read_dir(dir)
+        .ok()
+        .map(|entries| {
+            entries.flatten().any(|entry| {
+                entry
+                    .file_name()
+                    .to_str()
+                    .is_some_and(|name| name.ends_with(suffix))
+            })
+        })
+        .unwrap_or(false)
+}
+
+fn has_kotlin_sources(dir: &Path) -> bool {
+    has_extension_in_tree(&dir.join("src"), &["kt", "kts"])
+        || has_extension_in_tree(&dir.join("app"), &["kt", "kts"])
+        || has_extension_in_dir(dir, "kt")
+        || has_file_suffix_in_dir(dir, ".main.kts")
 }
 
 fn detect_node_pm(dir: &Path) -> NodePM {
@@ -776,6 +905,37 @@ mod tests {
     }
 
     #[test]
+    fn detect_kotlin_gradle() {
+        let dir = tempdir().unwrap();
+        let src = dir.path().join("src/main/kotlin");
+        fs::create_dir_all(&src).unwrap();
+        fs::write(dir.path().join("build.gradle.kts"), "").unwrap();
+        fs::write(dir.path().join("gradlew"), "").unwrap();
+        fs::write(src.join("App.kt"), "fun main() = println(\"hi\")").unwrap();
+        assert_eq!(
+            detect(dir.path()),
+            Some(ProjectKind::Kotlin {
+                build: KotlinBuild::Gradle { wrapper: true }
+            })
+        );
+    }
+
+    #[test]
+    fn detect_kotlin_maven() {
+        let dir = tempdir().unwrap();
+        let src = dir.path().join("src/main/kotlin");
+        fs::create_dir_all(&src).unwrap();
+        fs::write(dir.path().join("pom.xml"), "").unwrap();
+        fs::write(src.join("App.kt"), "fun main() = println(\"hi\")").unwrap();
+        assert_eq!(
+            detect(dir.path()),
+            Some(ProjectKind::Kotlin {
+                build: KotlinBuild::Maven
+            })
+        );
+    }
+
+    #[test]
     fn detect_maven() {
         let dir = tempdir().unwrap();
         fs::write(dir.path().join("pom.xml"), "").unwrap();
@@ -801,6 +961,27 @@ mod tests {
         let dir = tempdir().unwrap();
         fs::write(dir.path().join("Package.swift"), "").unwrap();
         assert_eq!(detect(dir.path()), Some(ProjectKind::Swift));
+    }
+
+    #[test]
+    fn detect_xcodeproj() {
+        let dir = tempdir().unwrap();
+        fs::create_dir(dir.path().join("MyApp.xcodeproj")).unwrap();
+        assert_eq!(
+            detect(dir.path()),
+            Some(ProjectKind::Xcode { workspace: false })
+        );
+    }
+
+    #[test]
+    fn detect_xcworkspace_preferred_over_xcodeproj() {
+        let dir = tempdir().unwrap();
+        fs::create_dir(dir.path().join("MyApp.xcworkspace")).unwrap();
+        fs::create_dir(dir.path().join("MyApp.xcodeproj")).unwrap();
+        assert_eq!(
+            detect(dir.path()),
+            Some(ProjectKind::Xcode { workspace: true })
+        );
     }
 
     #[test]
@@ -947,6 +1128,20 @@ mod tests {
         let dir = tempdir().unwrap();
         fs::write(dir.path().join("Project.toml"), "").unwrap();
         assert_eq!(detect(dir.path()), Some(ProjectKind::Julia));
+    }
+
+    #[test]
+    fn detect_r_description() {
+        let dir = tempdir().unwrap();
+        fs::write(dir.path().join("DESCRIPTION"), "Package: demo").unwrap();
+        assert_eq!(detect(dir.path()), Some(ProjectKind::R { renv: false }));
+    }
+
+    #[test]
+    fn detect_r_renv_lock() {
+        let dir = tempdir().unwrap();
+        fs::write(dir.path().join("renv.lock"), "{}").unwrap();
+        assert_eq!(detect(dir.path()), Some(ProjectKind::R { renv: true }));
     }
 
     #[test]
@@ -1100,6 +1295,21 @@ mod tests {
         assert_eq!(detect(dir.path()), Some(ProjectKind::Gleam));
     }
 
+    #[test]
+    fn kotlin_wins_over_gradle() {
+        let dir = tempdir().unwrap();
+        let src = dir.path().join("src/main/kotlin");
+        fs::create_dir_all(&src).unwrap();
+        fs::write(dir.path().join("build.gradle.kts"), "").unwrap();
+        fs::write(src.join("App.kt"), "fun main() = println(\"hi\")").unwrap();
+        assert_eq!(
+            detect(dir.path()),
+            Some(ProjectKind::Kotlin {
+                build: KotlinBuild::Gradle { wrapper: false }
+            })
+        );
+    }
+
     // -- artifact_dirs -------------------------------------------------------
 
     #[test]
@@ -1110,6 +1320,16 @@ mod tests {
     #[test]
     fn swift_artifacts_include_build() {
         assert!(ProjectKind::Swift.artifact_dirs().contains(&".build"));
+    }
+
+    #[test]
+    fn kotlin_gradle_artifacts_include_build() {
+        let dirs = ProjectKind::Kotlin {
+            build: KotlinBuild::Gradle { wrapper: false },
+        }
+        .artifact_dirs();
+        assert!(dirs.contains(&"build"));
+        assert!(dirs.contains(&".gradle"));
     }
 
     #[test]
@@ -1165,6 +1385,13 @@ mod tests {
         let dirs = ProjectKind::Bazel.artifact_dirs();
         assert!(dirs.contains(&"bazel-bin"));
         assert!(dirs.contains(&"bazel-out"));
+    }
+
+    #[test]
+    fn r_artifacts_include_renv_library() {
+        assert!(ProjectKind::R { renv: true }
+            .artifact_dirs()
+            .contains(&"renv/library"));
     }
 
     // -- Workspace detection -------------------------------------------------
